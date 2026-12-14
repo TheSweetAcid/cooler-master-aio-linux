@@ -94,6 +94,7 @@ DEFAULT_ALERT_BLINK_HALF_PERIOD = 0.1
 DEFAULT_ALERT_SCAN_STEP = 0.025
 DEFAULT_ALERT_SWITCH = 3.0
 DEFAULT_SMOOTH = 0.25
+DEFAULT_GHZ_SMOOTH = 0.1
 DEFAULT_PUMP_RPM_INPUT = "fan7_input"
 DEFAULT_PUMP_MAX_RPM = 3200.0
 ```
@@ -103,6 +104,7 @@ Those defaults are meant to be readable and easy to adjust for experiments. Runt
 ```bash
 python3 ./coolerkitty.py --cpu-max-temp 90 --gpu-max-temp 105 --ring gpu --temp-switch 15 --temp-unit c
 python3 ./coolerkitty.py --ring pump --pump-max-rpm 3200
+python3 ./coolerkitty.py --ghz-smooth 0.1
 python3 ./coolerkitty.py --alert-enable --high-temp 85 --alert-effect blink
 ```
 

@@ -2,6 +2,7 @@
 import argparse
 import glob
 import os
+import re
 import signal
 import sys
 import time
@@ -10,7 +11,7 @@ import time
 REPORT_ID = 0x10
 REPORT_LEN = 64
 VENDOR_ID = "2516"
-PRODUCT_ID = "0234"
+PRODUCT_ID = "0232"
 
 # User-tunable defaults. Keep sensor discovery dynamic; hwmon numbers can change
 # after reboot and between systems.
@@ -27,6 +28,7 @@ DEFAULT_ALERT_BLINK_HALF_PERIOD = 0.1  # seconds between full/off blink states
 DEFAULT_ALERT_SCAN_STEP = 0.025  # seconds per 0->20->0 scan step
 DEFAULT_ALERT_SWITCH = 3.0  # seconds per CPU/GPU page when both are hot
 DEFAULT_SMOOTH = 0.25  # EMA alpha for percentages; lower = calmer, 1.0 = raw
+DEFAULT_GHZ_SMOOTH = 0.1  # EMA alpha for the GHz readout; lower = steadier
 DEFAULT_RPM_HWMON = "nct6799"  # hwmon chip name for radiator fan RPM
 DEFAULT_RPM_INPUT = "fan2_input"  # motherboard-specific fan input
 DEFAULT_PUMP_RPM_INPUT = "fan7_input"  # motherboard-specific pump input
@@ -69,6 +71,28 @@ def read_int(path):
         return int(text)
     except ValueError:
         return None
+
+
+def fan_input_paths(directory):
+    """Return fan*_input files in a hwmon directory, ordered by channel number."""
+    def channel(path):
+        match = re.search(r"fan(\d+)_input$", os.path.basename(path))
+        return int(match.group(1)) if match else 0
+
+    return sorted(glob.glob(os.path.join(directory, "fan*_input")), key=channel)
+
+
+def read_rpm(path):
+    """Read RPM from a sysfs file, or from the first spinning fan when given a hwmon directory."""
+    if not path:
+        return 0
+    if os.path.isdir(path):
+        for candidate in fan_input_paths(path):
+            value = read_int(candidate)
+            if value:
+                return value
+        return 0
+    return read_int(path) or 0
 
 
 def find_hidraw():
@@ -247,8 +271,8 @@ def main():
     parser = argparse.ArgumentParser(description="Cooler Master AIO display userspace feeder")
     parser.add_argument("--dev", default=None, help="default: auto-detect 2516:0234")
     parser.add_argument("--interval", type=float, default=DEFAULT_INTERVAL)
-    parser.add_argument("--rpm-path", default=None, help=f"default: {DEFAULT_RPM_HWMON} {DEFAULT_RPM_INPUT}")
-    parser.add_argument("--pump-rpm-path", default=None, help=f"default: {DEFAULT_RPM_HWMON} {DEFAULT_PUMP_RPM_INPUT}")
+    parser.add_argument("--rpm-path", default=None, help=f"default: {DEFAULT_RPM_HWMON} {DEFAULT_RPM_INPUT}; a hwmon directory shows the first non-zero fan")
+    parser.add_argument("--pump-rpm-path", default=None, help=f"default: {DEFAULT_RPM_HWMON} {DEFAULT_PUMP_RPM_INPUT}; a hwmon directory shows the first non-zero fan")
     parser.add_argument("--pump-max-rpm", type=float, default=DEFAULT_PUMP_MAX_RPM, help="pump RPM that maps outer ring to 100%%")
     parser.add_argument("--ring", choices=["cpu", "gpu", "rpm", "pump"], default=DEFAULT_RING)
     parser.add_argument("--temp-mode", choices=["cpu", "gpu", "cycle"], default=DEFAULT_TEMP_MODE)
@@ -263,6 +287,7 @@ def main():
     parser.add_argument("--alert-scan-step", type=float, default=DEFAULT_ALERT_SCAN_STEP, help="seconds per 0..20..0 scan step")
     parser.add_argument("--alert-switch", type=float, default=DEFAULT_ALERT_SWITCH, help="seconds per CPU/GPU page when both are hot")
     parser.add_argument("--smooth", type=float, default=DEFAULT_SMOOTH, help="EMA alpha for percentage displays; 1 disables smoothing")
+    parser.add_argument("--ghz-smooth", type=float, default=DEFAULT_GHZ_SMOOTH, help="EMA alpha for the GHz display; lower = steadier, 1 disables smoothing")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
@@ -299,6 +324,7 @@ def main():
     cpu_pct_s = None
     gpu_pct_s = None
     ring_pct_s = None
+    ghz_milli_s = None
     while running:
         now = time.monotonic()
         cpu_pct, prev_cpu = cpu_usage(prev_cpu)
@@ -335,9 +361,10 @@ def main():
             temp_c = cpu_temp_c
             temp_icon = 0
         max_temp_c = args.gpu_max_temp if temp_icon else args.cpu_max_temp
-        ghz_milli = cpu_ghz_milli()
-        rpm = read_int(rpm_path) if rpm_path else 0
-        pump_rpm = read_int(pump_rpm_path) if pump_rpm_path else 0
+        ghz_milli_s = smooth(ghz_milli_s, cpu_ghz_milli(), args.ghz_smooth)
+        ghz_milli = round(ghz_milli_s)
+        rpm = read_rpm(rpm_path)
+        pump_rpm = read_rpm(pump_rpm_path)
         if args.ring == "gpu":
             ring_pct = gpu_pct_s
         elif args.ring == "rpm":
