@@ -10,7 +10,7 @@ DEFAULT_FRAME = [0x01, 0x2a, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x04, 0xd
 REPORT_ID = 0x10
 REPORT_LEN = 64
 VENDOR_ID = "2516"
-PRODUCT_ID = "0234"
+PRODUCT_ID = "0232"
 
 # Payload map, 1-based positions after report ID 0x10:
 # b1       unknown / mode-ish
